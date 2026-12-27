@@ -1,0 +1,10 @@
+{
+  "name": "Boss_Gated_Portals_Lite",
+  "version_number": "1.0.0",
+  "website_url": "https://t.me/ILCKR",
+  "description": "Lightweight version of Boss Gated Portals: gated items start teleporting once the biome's boss is beaten. Tiers, hints, tooltips, itemgate status command. No portals, tames or limits.",
+  "dependencies": [
+    "denikson-BepInExPack_Valheim-5.4.2351",
+    "ValheimModding-Jotunn-2.30.3"
+  ]
+}
