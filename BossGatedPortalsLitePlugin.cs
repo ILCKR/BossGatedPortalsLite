@@ -16,7 +16,7 @@ public class BossGatedPortalsLitePlugin : BaseUnityPlugin
 {
     public const string PluginGuid = "LCKR.BossGatedPortalsLite";
     public const string PluginName = "Boss Gated Portals Lite";
-    public const string PluginVersion = "1.0.0";
+    public const string PluginVersion = "1.0.1";
 
     // Full version by BarryWhite. When it is loaded, Lite stands down entirely
     // (no patches, no command, no hints) and tells the player in-game.
@@ -38,13 +38,13 @@ public class BossGatedPortalsLitePlugin : BaseUnityPlugin
             StartCoroutine(NotifyOriginalLoaded());
             return;
         }
-        Config.SettingChanged += (s, e) => Settings.Parse();
+        Config.SettingChanged += (s, e) => Settings.OnSettingChanged(e);
         SynchronizationManager.OnConfigurationSynchronized += (s, e) => ReportSettings();
         SynchronizationManager.OnConfigurationWindowClosed += ReportSettings;
         ItemManager.OnItemsRegistered += Settings.Validate;
         PatchEachHook();
         CommandManager.Instance.AddConsoleCommand(new StatusCommand());
-        Logger.LogInfo("Boss Gated Portals Lite 1.0.0 loaded.");
+        Logger.LogInfo($"{PluginName} {PluginVersion} loaded.");
     }
 
     private void Start()

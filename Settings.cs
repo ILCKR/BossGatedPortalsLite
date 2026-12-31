@@ -43,8 +43,10 @@ internal static class Settings
     public static List<Tier> Tiers = new List<Tier>();
     public static HashSet<string> NeverTeleportItems = new HashSet<string>();
     public static Dictionary<string, Tier> TierOfItem = new Dictionary<string, Tier>();
+    public static Dictionary<string, Tier> TierByKey = new Dictionary<string, Tier>();
 
     private static readonly List<TierEntries> tierEntries = new List<TierEntries>();
+    private static readonly HashSet<ConfigEntryBase> adminEntries = new HashSet<ConfigEntryBase>();
 
     private static readonly string[][] TierDefaults = new string[8][]
     {
@@ -88,6 +90,15 @@ internal static class Settings
         Parse();
     }
 
+    // Parse() only reads admin (synced) settings, so client-only edits (hints) don't need it.
+    public static void OnSettingChanged(SettingChangedEventArgs e)
+    {
+        if (adminEntries.Contains(e.ChangedSetting))
+        {
+            Parse();
+        }
+    }
+
     private static void BindEntries()
     {
         Enabled = Admin("1 - General", "Enabled", value: true, "Master switch for the mod.");
@@ -110,90 +121,99 @@ internal static class Settings
         HintCooldownSeconds = Client("8 - Client", "HintCooldownSeconds", 5f, "Minimum seconds between repeat hints while standing in a portal.", new AcceptableValueRange<float>(0f, 60f));
         for (int i = 0; i < TierDefaults.Length; i++)
         {
-            string[] array = TierDefaults[i];
-            string section = $"T{i} - {array[0]}";
-            bool flag = i == TierDefaults.Length - 1;
+            string[] defaults = TierDefaults[i];
+            string name = defaults[0];
+            string section = $"T{i} - {name}";
+            bool isFinalTier = i == TierDefaults.Length - 1;
             order = 0;
             tierEntries.Add(new TierEntries
             {
-                Name = array[0],
-                GlobalKey = Admin(section, "GlobalKey", array[1], "World kill flag for this tier's boss."),
-                BossItem = Admin(section, "BossItem", array[2], "Boss drop (prefab name) the player must have held."),
-                AllowEverything = (flag ? Admin(section, "AllowEverything", value: true, "Final tier: unlocks every teleport-blocked item, including unlisted ones (except NeverTeleport, and cheat-tier unless FinalTierIncludesCheatTier).") : null),
-                Items = Admin(section, "Items", array[3], "Item prefab names this tier unlocks, comma-separated."),
-                Hint = Admin(section, "Hint", array[4], flag ? "Hint while locked. Also used for any unlisted blocked item. Never name a boss." : "Hint while locked. Never name a boss."),
-                UnlockMessage = Admin(section, "UnlockMessage", array[5], "Server-wide message when this tier's world key is first set. Never name a boss.")
+                Name = name,
+                GlobalKey = Admin(section, "GlobalKey", defaults[1], "World kill flag for this tier's boss."),
+                BossItem = Admin(section, "BossItem", defaults[2], "Boss drop (prefab name) the player must have held."),
+                AllowEverything = (isFinalTier ? Admin(section, "AllowEverything", value: true, "Final tier: unlocks every teleport-blocked item, including unlisted ones (except NeverTeleport, and cheat-tier unless FinalTierIncludesCheatTier).") : null),
+                Items = Admin(section, "Items", defaults[3], "Item prefab names this tier unlocks, comma-separated."),
+                Hint = Admin(section, "Hint", defaults[4], isFinalTier ? "Hint while locked. Also used for any unlisted blocked item. Never name a boss." : "Hint while locked. Never name a boss."),
+                UnlockMessage = Admin(section, "UnlockMessage", defaults[5], "Server-wide message when this tier's world key is first set. Never name a boss.")
             });
         }
     }
 
     public static void Parse()
     {
-        List<Tier> list = new List<Tier>();
+        List<Tier> parsed = new List<Tier>();
         for (int i = 0; i < tierEntries.Count; i++)
         {
-            TierEntries tierEntries = Settings.tierEntries[i];
-            list.Add(new Tier
+            TierEntries entry = tierEntries[i];
+            parsed.Add(new Tier
             {
                 Index = i,
-                Name = tierEntries.Name,
-                GlobalKey = tierEntries.GlobalKey.Value.Trim().ToLowerInvariant(),
-                BossItem = tierEntries.BossItem.Value.Trim(),
-                Items = SplitList(tierEntries.Items.Value),
-                Hint = tierEntries.Hint.Value.Trim(),
-                UnlockMessage = tierEntries.UnlockMessage.Value.Trim(),
-                AllowEverything = (tierEntries.AllowEverything != null && tierEntries.AllowEverything.Value)
+                Name = entry.Name,
+                GlobalKey = entry.GlobalKey.Value.Trim().ToLowerInvariant(),
+                BossItem = entry.BossItem.Value.Trim(),
+                Items = SplitList(entry.Items.Value),
+                Hint = entry.Hint.Value.Trim(),
+                UnlockMessage = entry.UnlockMessage.Value.Trim(),
+                AllowEverything = (entry.AllowEverything != null && entry.AllowEverything.Value)
             });
         }
         NeverTeleportItems = SplitList(NeverTeleport.Value);
-        foreach (KeyValuePair<string, int> hildirChestTier in HildirChestTiers)
+        foreach (KeyValuePair<string, int> hildirChest in HildirChestTiers)
         {
             if (HildirChestsByTier.Value)
             {
-                list[hildirChestTier.Value].Items.Add(hildirChestTier.Key);
+                parsed[hildirChest.Value].Items.Add(hildirChest.Key);
             }
             else
             {
-                NeverTeleportItems.Add(hildirChestTier.Key);
+                NeverTeleportItems.Add(hildirChest.Key);
             }
         }
-        Dictionary<string, Tier> dictionary = new Dictionary<string, Tier>();
-        foreach (Tier item in list)
+        Dictionary<string, Tier> itemToTier = new Dictionary<string, Tier>();
+        Dictionary<string, Tier> keyToTier = new Dictionary<string, Tier>();
+        foreach (Tier tier in parsed)
         {
-            foreach (string item2 in item.Items)
+            foreach (string item in tier.Items)
             {
-                if (!dictionary.ContainsKey(item2))
+                if (!itemToTier.ContainsKey(item))
                 {
-                    dictionary[item2] = item;
+                    itemToTier[item] = tier;
                 }
             }
+            if (!string.IsNullOrEmpty(tier.GlobalKey) && !keyToTier.ContainsKey(tier.GlobalKey))
+            {
+                keyToTier[tier.GlobalKey] = tier;
+            }
         }
-        TierOfItem = dictionary;
-        Tiers = list;
+        TierOfItem = itemToTier;
+        TierByKey = keyToTier;
+        Tiers = parsed;
         if (ObjectDB.instance == null)
         {
             return;
         }
-        foreach (Tier item3 in list)
+        foreach (Tier tier in parsed)
         {
-            item3.BossItemToken = GetItemToken(item3.BossItem);
+            tier.BossItemToken = GetItemToken(tier.BossItem);
         }
     }
 
     public static void LogSummary()
     {
-        List<string> list = new List<string>();
-        list.Add($"Settings: Enabled={Enabled.Value}, UnlockWhen={UnlockWhen.Value}, Cumulative={CumulativeTiers.Value}, "
-            + $"LockListedItemsAlways={LockListedItemsAlways.Value}, AdminBypass={AdminBypass.Value}");
-        list.Add("NeverTeleport: " + Describe(NeverTeleportItems));
-        list.Add("Tiers:");
+        List<string> lines = new List<string>
+        {
+            $"Settings: Enabled={Enabled.Value}, UnlockWhen={UnlockWhen.Value}, Cumulative={CumulativeTiers.Value}, "
+                + $"LockListedItemsAlways={LockListedItemsAlways.Value}, AdminBypass={AdminBypass.Value}",
+            "NeverTeleport: " + Describe(NeverTeleportItems),
+            "Tiers:"
+        };
         foreach (Tier tier in Tiers)
         {
-            string text = (tier.BossItemToken != null) ? (" (" + tier.BossItemToken + ")") : "";
-            string arg = (tier.AllowEverything ? ("EVERYTHING" + ((tier.Items.Count > 0) ? (" + " + Describe(tier.Items)) : "")) : Describe(tier.Items));
-            list.Add($"  T{tier.Index} {tier.Name,-12} key={tier.GlobalKey}  bossItem={tier.BossItem}{text}  items={arg}");
+            string token = (tier.BossItemToken != null) ? (" (" + tier.BossItemToken + ")") : "";
+            string items = (tier.AllowEverything ? ("EVERYTHING" + ((tier.Items.Count > 0) ? (" + " + Describe(tier.Items)) : "")) : Describe(tier.Items));
+            lines.Add($"  T{tier.Index} {tier.Name,-12} key={tier.GlobalKey}  bossItem={tier.BossItem}{token}  items={items}");
         }
-        Logger.LogInfo(string.Join("\n", list));
+        Logger.LogInfo(string.Join("\n", lines));
     }
 
     public static void Validate()
@@ -211,48 +231,53 @@ internal static class Settings
             return;
         }
         int problems = 0;
-        foreach (string neverTeleportItem in NeverTeleportItems)
+        foreach (string item in NeverTeleportItems)
         {
-            Check(neverTeleportItem, "NeverTeleport");
+            Check(item, "NeverTeleport");
         }
-        Dictionary<string, int> dictionary = new Dictionary<string, int>();
-        foreach (Tier tier2 in Tiers)
+        Dictionary<string, int> seenInTier = new Dictionary<string, int>();
+        foreach (Tier tier in Tiers)
         {
-            string text = $"[T{tier2.Index} - {tier2.Name}]";
-            if (string.IsNullOrEmpty(tier2.GlobalKey) && NeedsBossKill)
+            string where = $"[T{tier.Index} - {tier.Name}]";
+            if (string.IsNullOrEmpty(tier.GlobalKey) && NeedsBossKill)
             {
                 problems++;
-                Logger.LogWarning("LogItemChecks: " + text + " has no GlobalKey, so it never unlocks.");
+                Logger.LogWarning("LogItemChecks: " + where + " has no GlobalKey, so it never unlocks.");
             }
-            if (string.IsNullOrEmpty(tier2.BossItem))
+            if (string.IsNullOrEmpty(tier.BossItem))
             {
                 if (NeedsBossDrop)
                 {
                     problems++;
-                    Logger.LogWarning("LogItemChecks: " + text + " has no BossItem, so it never unlocks.");
+                    Logger.LogWarning("LogItemChecks: " + where + " has no BossItem, so it never unlocks.");
                 }
             }
             else
             {
-                Check(tier2.BossItem, text + " BossItem");
+                Check(tier.BossItem, where + " BossItem");
             }
-            foreach (string item in tier2.Items)
+            foreach (string item in tier.Items)
             {
-                Check(item, text + " Items");
-                if (dictionary.TryGetValue(item, out var value))
+                Check(item, where + " Items");
+                if (seenInTier.TryGetValue(item, out int firstTier))
                 {
                     problems++;
-                    Logger.LogWarning($"LogItemChecks: '{item}' is listed in both T{value} and T{tier2.Index}.");
+                    Logger.LogWarning($"LogItemChecks: '{item}' is listed in both T{firstTier} and T{tier.Index}.");
                 }
                 else
                 {
-                    dictionary[item] = tier2.Index;
+                    seenInTier[item] = tier.Index;
                 }
             }
         }
         if (problems == 0)
         {
             Logger.LogInfo("LogItemChecks: all item and boss-drop IDs exist.");
+        }
+        string duplicateKeys = FindDuplicateKeys();
+        if (duplicateKeys != null)
+        {
+            Logger.LogWarning("LogItemChecks: several tiers share a GlobalKey (" + duplicateKeys + "); only the first one gets the unlock announcement.");
         }
         Hints.LogUntieredItems();
 
@@ -264,6 +289,20 @@ internal static class Settings
                 Logger.LogWarning("LogItemChecks: '" + id + "' in " + where + " is not an item in this version of Valheim.");
             }
         }
+    }
+
+    private static string FindDuplicateKeys()
+    {
+        HashSet<string> seen = new HashSet<string>();
+        HashSet<string> duplicates = new HashSet<string>();
+        foreach (Tier tier in Tiers)
+        {
+            if (!string.IsNullOrEmpty(tier.GlobalKey) && !seen.Add(tier.GlobalKey))
+            {
+                duplicates.Add(tier.GlobalKey);
+            }
+        }
+        return duplicates.Count == 0 ? null : string.Join(", ", duplicates);
     }
 
     private static string GetItemToken(string prefab)
@@ -297,7 +336,7 @@ internal static class Settings
     {
         if (set.Count != 0)
         {
-            return string.Join(", ", set);
+            return string.Join(", ", set.OrderBy(s => s, StringComparer.Ordinal));
         }
         return "(none)";
     }
@@ -314,7 +353,7 @@ internal static class Settings
 
     private static ConfigEntry<T> Bind<T>(string section, string key, T value, string description, AcceptableValueBase range, bool adminOnly)
     {
-        ConfigurationManagerAttributes val = new ConfigurationManagerAttributes
+        ConfigurationManagerAttributes attributes = new ConfigurationManagerAttributes
         {
             IsAdminOnly = adminOnly,
             Order = (order -= 1)
@@ -323,6 +362,11 @@ internal static class Settings
         {
             description += " (Not synced.)";
         }
-        return config.Bind<T>(section, key, value, new ConfigDescription(description, range, new object[] { val }));
+        ConfigEntry<T> entry = config.Bind(section, key, value, new ConfigDescription(description, range, new object[] { attributes }));
+        if (adminOnly)
+        {
+            adminEntries.Add(entry);
+        }
+        return entry;
     }
 }

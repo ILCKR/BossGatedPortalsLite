@@ -22,7 +22,12 @@ internal static class InventoryIsTeleportablePatch
         __state = false;
         try
         {
-            __state = EnterOwnCheck(__instance, allowAllItems);
+            if (EnterOwnCheck(__instance, allowAllItems))
+            {
+                // Incremented only after the check succeeded, so the Finalizer always balances it.
+                ownCheckDepth++;
+                __state = true;
+            }
         }
         catch (Exception e)
         {
@@ -59,7 +64,7 @@ internal static class InventoryIsTeleportablePatch
         {
             return false;
         }
-        if (ownCheckDepth++ == 0)
+        if (ownCheckDepth == 0)
         {
             ownAllowAll = allowAllItems;
         }
@@ -74,7 +79,7 @@ internal static class InventoryIsTeleportablePatch
         {
             return;
         }
-        Vagon val = AttachedCart(localPlayer);
+        Vagon val = Gate.CartFor(localPlayer);
         Inventory val2 = (val != null && val.m_container != null) ? val.m_container.GetInventory() : null;
         bool flag = localPlayer.GetInventory() == inventory;
         if (!flag && ownCheckDepth > 0)
@@ -108,7 +113,6 @@ internal static class InventoryIsTeleportablePatch
             return;
         }
         Hints.LastBlocked.Clear();
-        Hints.PortalLocked = null;
         AddBlocked(localPlayer, inventory, allowAllItems, flag ? "" : (" in your " + val.GetHoverName()));
         if (flag && val2 != null)
         {
@@ -135,19 +139,5 @@ internal static class InventoryIsTeleportablePatch
         {
             Gate.CollectBlockers(player, allItem, allowAllItems, blocked ?? Hints.LastBlocked, where);
         }
-    }
-
-    private static Vagon AttachedCart(Player player)
-    {
-        if (!Settings.GateCompanionCargo.Value)
-        {
-            return null;
-        }
-        Vagon val = Carts.CartPulledBy(player);
-        if (val == null || val.m_container == null)
-        {
-            return null;
-        }
-        return val;
     }
 }

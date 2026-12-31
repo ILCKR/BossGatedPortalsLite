@@ -40,17 +40,18 @@ internal class StatusCommand : ConsoleCommand
             context.AddString("Join a world first.");
             return;
         }
-        context.AddString(string.Format("Boss Gated Portals Lite {0} - Enabled={1}, ", "1.0.0", Settings.Enabled.Value)
+        context.AddString($"{BossGatedPortalsLitePlugin.PluginName} {BossGatedPortalsLitePlugin.PluginVersion} - Enabled={Settings.Enabled.Value}, "
             + $"UnlockWhen={Settings.UnlockWhen.Value}, "
             + $"Cumulative={Settings.CumulativeTiers.Value}, AdminBypass={Settings.AdminBypass.Value}");
         foreach (Tier tier in Settings.Tiers)
         {
-            bool flag2 = !string.IsNullOrEmpty(tier.GlobalKey) && ZoneSystem.instance.GetGlobalKey(tier.GlobalKey);
-            bool flag3 = !string.IsNullOrEmpty(tier.BossItemToken) && localPlayer.IsMaterialKnown(tier.BossItemToken);
-            bool flag4 = Gate.IsTierUnlocked(localPlayer, tier);
-            context.AddString(string.Format("T{0} {1}: world {2} ({3}), ", tier.Index, tier.Name, flag2 ? "UNLOCKED" : "locked", tier.GlobalKey)
-                + "you " + (flag3 ? "have" : "have not") + " held " + tier.BossItem + " -> "
-                + (flag4 ? "UNLOCKED" : "LOCKED") + " for you");
+            bool worldUnlocked = !string.IsNullOrEmpty(tier.GlobalKey) && ZoneSystem.instance.GetGlobalKey(tier.GlobalKey);
+            bool dropHeld = !string.IsNullOrEmpty(tier.BossItemToken) && localPlayer.IsMaterialKnown(tier.BossItemToken);
+            // Raw answer (no AdminBypass) so the status never claims a locked tier is open.
+            bool unlockedForPlayer = Gate.IsTierUnlocked(localPlayer, tier, allowBypass: false);
+            context.AddString($"T{tier.Index} {tier.Name}: world {(worldUnlocked ? "UNLOCKED" : "locked")} ({tier.GlobalKey}), "
+                + "you " + (dropHeld ? "have" : "have not") + " held " + tier.BossItem + " -> "
+                + (unlockedForPlayer ? "UNLOCKED" : "LOCKED") + " for you");
         }
     }
 }

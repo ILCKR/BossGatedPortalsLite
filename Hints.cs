@@ -8,7 +8,6 @@ using Logger = Jotunn.Logger;
 using UnityEngine;
 
 using ItemData = ItemDrop.ItemData;
-using SharedData = ItemDrop.ItemData.SharedData;
 
 namespace BossGatedPortalsLite;
 
@@ -40,11 +39,11 @@ internal static class Hints
         private static bool SwapForHint(Player player, ref MessageHud.MessageType type, ref string msg)
         {
             if (msg != "$msg_noteleport" || player != Player.m_localPlayer || !Settings.Enabled.Value
-                || (PortalLocked == null && string.IsNullOrEmpty(Settings.HintFormat.Value)))
+                || string.IsNullOrEmpty(Settings.HintFormat.Value))
             {
                 return true;
             }
-            string text = PortalLocked ?? BuildMessage();
+            string text = BuildMessage();
             if (text == null)
             {
                 return true;
@@ -64,57 +63,33 @@ internal static class Hints
 
     public static readonly List<Blocked> LastBlocked = new List<Blocked>();
 
-    public static string PortalLocked;
-
-    public const string DefaultFormat = "An item{where} blocks the portal. {hint}";
-
     private static float lastHintTime = float.NegativeInfinity;
 
     public static string BuildMessage()
     {
-        List<Tier> tiers = Settings.Tiers;
-        if (tiers.Count == 0)
+        Tier earliest = null;
+        Blocked earliestBlocked = default(Blocked);
+        foreach (Blocked candidate in LastBlocked)
         {
-            return null;
-        }
-        Tier tier = tiers[tiers.Count - 1];
-        Tier tier2 = null;
-        Blocked blocked = default(Blocked);
-        foreach (Blocked item2 in LastBlocked)
-        {
-            ItemData item = item2.Item;
-            string text = Gate.PrefabName(item);
-            if (text != null && Settings.NeverTeleportItems.Contains(text))
+            Tier tier = Gate.HintTier(candidate.Item);
+            if (tier == null)
             {
                 continue;
             }
-            Tier tier3;
-            if (item.m_shared.m_toolTier >= 1000)
+            if (earliest == null || tier.Index < earliest.Index)
             {
-                if (!Settings.FinalTierIncludesCheatTier.Value || !tier.AllowEverything)
-                {
-                    continue;
-                }
-                tier3 = tier;
-            }
-            else
-            {
-                tier3 = ((text != null) ? Gate.TierFor(text) : null) ?? tier;
-            }
-            if (tier2 == null || tier3.Index < tier2.Index)
-            {
-                tier2 = tier3;
-                blocked = item2;
+                earliest = tier;
+                earliestBlocked = candidate;
             }
         }
-        if (tier2 == null || string.IsNullOrEmpty(tier2.Hint))
+        if (earliest == null || string.IsNullOrEmpty(earliest.Hint))
         {
             return null;
         }
         return Settings.HintFormat.Value
-            .Replace("{hint}", tier2.Hint)
-            .Replace("{item}", blocked.Item.m_shared.m_name)
-            .Replace("{where}", blocked.Where ?? "");
+            .Replace("{hint}", earliest.Hint)
+            .Replace("{item}", earliestBlocked.Item.m_shared.m_name)
+            .Replace("{where}", earliestBlocked.Where ?? "");
     }
 
     public static void LogUntieredItems()

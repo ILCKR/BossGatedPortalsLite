@@ -6,7 +6,6 @@ using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using Jotunn;
 using Logger = Jotunn.Logger;
-using UnityEngine;
 
 namespace BossGatedPortalsLite;
 
@@ -57,21 +56,21 @@ internal static class Compatibility
 
     public static void LogInstalledMods()
     {
-        List<PluginInfo> list = Chainloader.PluginInfos.Values
-            .Where(val4 => val4.Metadata.GUID != "LCKR.BossGatedPortalsLite")
+        List<PluginInfo> installed = Chainloader.PluginInfos.Values
+            .Where(info => info.Metadata.GUID != BossGatedPortalsLitePlugin.PluginGuid)
             .ToList();
         if (Settings.WarnOnConflictingMods.Value)
         {
-            foreach (PluginInfo p in list)
+            foreach (PluginInfo plugin in installed)
             {
-                if (SettingConflicts.Any(c => c.GUID == p.Metadata.GUID))
+                if (SettingConflicts.Any(c => c.GUID == plugin.Metadata.GUID))
                 {
                     continue;
                 }
-                string id = Normalize(p.Metadata.GUID) + " " + Normalize(p.Metadata.Name);
-                foreach (KeyValuePair<string, string> item in Conflicts.Where(c => id.Contains(c.Key)))
+                string id = Normalize(plugin.Metadata.GUID) + " " + Normalize(plugin.Metadata.Name);
+                foreach (KeyValuePair<string, string> conflict in Conflicts.Where(c => id.Contains(c.Key)))
                 {
-                    Logger.LogWarning("WarnOnConflictingMods: " + Describe(p) + " also changes item teleport rules: " + item.Value + ".");
+                    Logger.LogWarning("WarnOnConflictingMods: " + Describe(plugin) + " also changes item teleport rules: " + conflict.Value + ".");
                 }
             }
             foreach (SettingConflict conflict in SettingConflicts)
@@ -83,31 +82,29 @@ internal static class Compatibility
 
     private static void CheckSetting(SettingConflict conflict)
     {
-        if (!Chainloader.PluginInfos.TryGetValue(conflict.GUID, out var value) || value.Instance == null)
+        if (!Chainloader.PluginInfos.TryGetValue(conflict.GUID, out PluginInfo plugin) || plugin.Instance == null)
         {
             return;
         }
-        bool flag = true;
-        bool flag2 = true;
-        (string, string, string)[] when = conflict.When;
-        for (int i = 0; i < when.Length; i++)
+        bool allPresent = true;
+        bool allLetEverythingThrough = true;
+        foreach (var (section, key, value) in conflict.When)
         {
-            (string Section, string Key, string Value) = when[i];
-            ConfigEntryBase val = FindSetting(conflict.GUID, Section, Key);
-            if (val == null)
+            ConfigEntryBase entry = FindSetting(conflict.GUID, section, key);
+            if (entry == null)
             {
-                flag = false;
+                allPresent = false;
                 break;
             }
-            flag2 &= IsSet(val, Value);
+            allLetEverythingThrough &= IsSet(entry, value);
         }
-        if (!flag)
+        if (!allPresent)
         {
-            Logger.LogWarning("WarnOnConflictingMods: " + Describe(value) + " can let every item through portals, overriding this mod. Make sure it's off (" + conflict.Fix + ").");
+            Logger.LogWarning("WarnOnConflictingMods: " + Describe(plugin) + " can let every item through portals, overriding this mod. Make sure it's off (" + conflict.Fix + ").");
         }
-        else if (flag2)
+        else if (allLetEverythingThrough)
         {
-            Logger.LogWarning("WarnOnConflictingMods: " + Describe(value) + " is set to let every item through portals, which overrides this mod's tiers. To use the tiers, " + conflict.Fix + ".");
+            Logger.LogWarning("WarnOnConflictingMods: " + Describe(plugin) + " is set to let every item through portals, which overrides this mod's tiers. To use the tiers, " + conflict.Fix + ".");
         }
     }
 
@@ -121,17 +118,17 @@ internal static class Compatibility
 
     public static ConfigEntryBase FindSetting(string guid, string section, string key)
     {
-        if (!Chainloader.PluginInfos.TryGetValue(guid, out var value) || value.Instance == null)
+        if (!Chainloader.PluginInfos.TryGetValue(guid, out PluginInfo plugin) || plugin.Instance == null)
         {
             return null;
         }
-        ConfigFile config = value.Instance.Config;
-        ConfigDefinition val = new ConfigDefinition(section, key);
-        if (!config.ContainsKey(val))
+        ConfigFile config = plugin.Instance.Config;
+        ConfigDefinition definition = new ConfigDefinition(section, key);
+        if (!config.ContainsKey(definition))
         {
             return null;
         }
-        return config[val];
+        return config[definition];
     }
 
     public static bool IsSet(ConfigEntryBase entry, string value)

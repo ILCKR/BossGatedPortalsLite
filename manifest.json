@@ -1,6 +1,6 @@
 {
   "name": "Boss_Gated_Portals_Lite",
-  "version_number": "1.0.0",
+  "version_number": "1.0.1",
   "website_url": "https://t.me/ILCKR",
   "description": "Lightweight version of Boss Gated Portals: gated items start teleporting once the biome's boss is beaten. Tiers, hints, tooltips, itemgate status command. No portals, tames or limits.",
   "dependencies": [

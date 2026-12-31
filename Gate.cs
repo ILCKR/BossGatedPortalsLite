@@ -16,10 +16,14 @@ internal static class Gate
         public Player Player;
         public List<Tier> Tiers;
         public bool TeleportAll;
+        public Vagon Cart;
         public bool[] Earned = new bool[0];
     }
 
     private static readonly FrameState frame = new FrameState();
+
+    // Empty string = permanently unresolved (item exists but has no prefab anywhere).
+    private const string Unresolved = "";
 
     private static readonly ConditionalWeakTable<SharedData, string> prefabNames = new ConditionalWeakTable<SharedData, string>();
 
@@ -30,6 +34,13 @@ internal static class Gate
 
     public static bool CollectBlockers(Player player, ItemData item, bool portalAllowsAll, List<Hints.Blocked> blocked, string where)
     {
+        return Collect(player, item, portalAllowsAll, blocked, where, null);
+    }
+
+    // where == null means the item sits inside a bag; the " in your <bag>" text is built
+    // only if the item actually turns out to be blocked.
+    private static bool Collect(Player player, ItemData item, bool portalAllowsAll, List<Hints.Blocked> blocked, string where, string bagName)
+    {
         Inventory contents = Bags.Contents(item);
         bool vanillaTeleportable = contents != null || item.m_shared.m_teleportable;
         bool allowed = CanTeleportItem(player, item, vanillaTeleportable, portalAllowsAll);
@@ -39,14 +50,13 @@ internal static class Gate
             {
                 return false;
             }
-            blocked.Add(new Hints.Blocked { Item = item, Where = where });
+            blocked.Add(new Hints.Blocked { Item = item, Where = where ?? (" in your " + bagName) });
         }
         if (contents != null)
         {
-            string text = " in your " + item.m_shared.m_name;
             foreach (ItemData inner in contents.GetAllItems())
             {
-                if (!CollectBlockers(player, inner, portalAllowsAll, blocked, text))
+                if (!Collect(player, inner, portalAllowsAll, blocked, null, item.m_shared.m_name))
                 {
                     if (blocked == null)
                     {
@@ -106,7 +116,12 @@ internal static class Gate
 
     public static bool IsTierUnlocked(Player player, Tier tier)
     {
-        if (IsBypassing(player))
+        return IsTierUnlocked(player, tier, allowBypass: true);
+    }
+
+    public static bool IsTierUnlocked(Player player, Tier tier, bool allowBypass)
+    {
+        if (allowBypass && IsBypassing(player))
         {
             return true;
         }
@@ -133,6 +148,7 @@ internal static class Gate
         frame.Player = player;
         frame.Tiers = tiers;
         frame.TeleportAll = Failsafe.TeleportAllSet();
+        frame.Cart = CartPulled(player);
         if (frame.Earned.Length != tiers.Count)
         {
             frame.Earned = new bool[tiers.Count];
@@ -142,6 +158,22 @@ internal static class Gate
             frame.Earned[i] = IsTierEarned(player, tiers[i]);
         }
         return frame;
+    }
+
+    private static Vagon CartPulled(Player player)
+    {
+        if (!Settings.GateCompanionCargo.Value)
+        {
+            return null;
+        }
+        Vagon cart = Carts.CartPulledBy(player);
+        return (cart != null && cart.m_container != null) ? cart : null;
+    }
+
+    // Cart the player is pulling right now (cached for the frame); null if none or gating is off.
+    public static Vagon CartFor(Player player)
+    {
+        return ThisFrame(player).Cart;
     }
 
     public static bool IsTierEarned(Player player, Tier tier)
@@ -166,15 +198,37 @@ internal static class Gate
         return tier;
     }
 
-    private static bool FinalTierUnlocksEverything(Player player)
+    // Tier whose Hint explains why this item is blocked, or null if the item should not
+    // produce a hint (NeverTeleport, cheat tier the final tier doesn't cover, no tiers).
+    public static Tier HintTier(ItemData item)
+    {
+        Tier final = FinalTier();
+        if (final == null)
+        {
+            return null;
+        }
+        string name = PrefabName(item);
+        if (name != null && Settings.NeverTeleportItems.Contains(name))
+        {
+            return null;
+        }
+        if (item.m_shared.m_toolTier >= 1000)
+        {
+            return (Settings.FinalTierIncludesCheatTier.Value && final.AllowEverything) ? final : null;
+        }
+        return (name != null ? TierFor(name) : null) ?? final;
+    }
+
+    private static Tier FinalTier()
     {
         List<Tier> tiers = Settings.Tiers;
-        if (tiers.Count == 0)
-        {
-            return false;
-        }
-        Tier tier = tiers[tiers.Count - 1];
-        if (tier.AllowEverything)
+        return tiers.Count == 0 ? null : tiers[tiers.Count - 1];
+    }
+
+    private static bool FinalTierUnlocksEverything(Player player)
+    {
+        Tier tier = FinalTier();
+        if (tier != null && tier.AllowEverything)
         {
             return IsTierUnlocked(player, tier);
         }
@@ -194,20 +248,27 @@ internal static class Gate
     {
         if (prefabNames.TryGetValue(item.m_shared, out string value))
         {
-            return value;
+            return value == Unresolved ? null : value;
         }
-        GameObject prefab = null;
         if (item.m_dropPrefab != null)
         {
             value = item.m_dropPrefab.name;
         }
-        else if (ObjectDB.instance != null && ObjectDB.instance.TryGetItemPrefab(item.m_shared, out prefab) && prefab != null)
+        else if (ObjectDB.instance != null)
         {
-            value = prefab.name;
+            if (ObjectDB.instance.TryGetItemPrefab(item.m_shared, out GameObject prefab) && prefab != null)
+            {
+                value = prefab.name;
+            }
+            else
+            {
+                // ObjectDB is up and the item is unknown to it: it will never resolve.
+                prefabNames.Add(item.m_shared, Unresolved);
+                return null;
+            }
         }
         if (value != null)
         {
-            prefabNames.Remove(item.m_shared);
             prefabNames.Add(item.m_shared, value);
         }
         return value;

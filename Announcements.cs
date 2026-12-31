@@ -46,14 +46,13 @@ internal static class Announcements
         {
             return;
         }
-        string text = name.Trim().ToLowerInvariant();
-        foreach (Tier tier in Settings.Tiers)
+        string key = name.Trim().ToLowerInvariant();
+        if (!Settings.TierByKey.TryGetValue(key, out Tier tier) || string.IsNullOrEmpty(tier.UnlockMessage))
         {
-            if (tier.GlobalKey == text && !string.IsNullOrEmpty(tier.UnlockMessage))
-            {
-                Logger.LogInfo($"AnnounceTierUnlock: '{text}' set; announcing T{tier.Index} {tier.Name}.");
-                ZRoutedRpc.instance.InvokeRoutedRPC(0L, "ShowMessage", new object[] { 2, tier.UnlockMessage });
-            }
+            return;
         }
+        Logger.LogInfo($"AnnounceTierUnlock: '{key}' set; announcing T{tier.Index} {tier.Name}.");
+        ZRoutedRpc.instance.InvokeRoutedRPC(0L, "ShowMessage",
+            new object[] { (int)MessageHud.MessageType.Center, tier.UnlockMessage });
     }
 }
